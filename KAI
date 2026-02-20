@@ -1,0 +1,294 @@
+wait ("0.1")
+-- LocalScript: Kaixar-style FOV + Speed (WalkSpeed=34)
+-- Coloque em StarterPlayerScripts ou StarterGui
+-- Implementa uma pequena "Kaixar-like" library embutida e usa ela
+
+-- ======= Mini Kaixar-like Library (autônoma) =======
+local Kaixar = {}
+Kaixar.__index = Kaixar
+
+function Kaixar:CreateWindow(title, size)
+	local win = {}
+	win.Title = title or "KaixarWindow"
+	win.Size = size or Vector2.new(360,220)
+	win.Elements = {}
+
+	-- Gui
+	local screen = Instance.new("ScreenGui")
+	screen.Name = ("Kaixar_%s"):format(tostring(tick()):gsub("%.",""))
+	screen.ResetOnSpawn = false
+	screen.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+
+	local frame = Instance.new("Frame")
+	frame.Name = "KaixarFrame"
+	frame.Size = UDim2.fromOffset(self.Size and self.Size.X or win.Size.X, self.Size and self.Size.Y or win.Size.Y)
+	frame.Position = UDim2.fromScale(0.5, 0.5)
+	frame.AnchorPoint = Vector2.new(0.5,0.5)
+	frame.BackgroundColor3 = Color3.fromRGB(18,18,20)
+	frame.BorderSizePixel = 0
+	frame.Parent = screen
+
+	local uic = Instance.new("UICorner", frame); uic.CornerRadius = UDim.new(0,10)
+
+	local titleLabel = Instance.new("TextLabel", frame)
+	titleLabel.Size = UDim2.new(1,0,0,32)
+	titleLabel.Position = UDim2.new(0,0,0,0)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Text = title or "Kaixar Window"
+	titleLabel.TextColor3 = Color3.fromRGB(255,255,255)
+	titleLabel.Font = Enum.Font.GothamBold
+	titleLabel.TextSize = 16
+
+	-- make draggable
+	frame.Active = true
+	frame.Draggable = true
+
+	-- container for controls
+	local container = Instance.new("Frame", frame)
+	container.Name = "Container"
+	container.Size = UDim2.new(1, -20, 1, -48)
+	container.Position = UDim2.new(0,10,0,40)
+	container.BackgroundTransparency = 1
+
+	-- helpers to create controls
+	function win:CreateSlider(opts)
+		-- opts: label, min, max, default, step, onChange(self, value)
+		local label = Instance.new("TextLabel", container)
+		label.Size = UDim2.fromOffset(win.Size.X - 40, 18)
+		label.BackgroundTransparency = 1
+		label.Text = (opts.label or "Slider") .. " : " .. tostring(opts.default or opts.min or 0)
+		label.TextColor3 = Color3.fromRGB(230,230,230)
+		label.Font = Enum.Font.Gotham
+		label.TextSize = 12
+
+		local bg = Instance.new("Frame", container)
+		bg.Size = UDim2.fromOffset(win.Size.X - 120, 12)
+		bg.Position = UDim2.new(0, 0, 0, 22)
+		bg.BackgroundColor3 = Color3.fromRGB(40,40,44)
+		bg.BorderSizePixel = 0
+		local bgCorner = Instance.new("UICorner", bg); bgCorner.CornerRadius = UDim.new(1,0)
+
+		local fill = Instance.new("Frame", bg)
+		fill.Size = UDim2.fromScale(0.5, 1)
+		fill.BackgroundColor3 = Color3.fromRGB(0,170,255)
+		local fillCorner = Instance.new("UICorner", fill); fillCorner.CornerRadius = UDim.new(1,0)
+
+		local dragging = false
+		local uis = game:GetService("UserInputService")
+
+		-- input handlers
+		bg.InputBegan:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				local p = inp.Position.X - bg.AbsolutePosition.X
+				local pct = math.clamp(p / bg.AbsoluteSize.X, 0, 1)
+				fill.Size = UDim2.fromScale(pct,1)
+				local value = (opts.min or 0) + pct * ((opts.max or 100) - (opts.min or 0))
+				-- quantize if step
+				if opts.step and opts.step > 0 then
+					value = math.floor(value/opts.step + 0.5)*opts.step
+				else
+					value = math.floor(value + 0.5)
+				end
+				label.Text = (opts.label or "Slider") .. " : " .. tostring(value)
+				if type(opts.onChange) == "function" then pcall(opts.onChange, value) end
+			end
+		end)
+		bg.InputEnded:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+				dragging = false
+			end
+		end)
+		uis.InputChanged:Connect(function(inp)
+			if not dragging then return end
+			if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+				local p = inp.Position.X - bg.AbsolutePosition.X
+				local pct = math.clamp(p / bg.AbsoluteSize.X, 0, 1)
+				fill.Size = UDim2.fromScale(pct,1)
+				local value = (opts.min or 0) + pct * ((opts.max or 100) - (opts.min or 0))
+				if opts.step and opts.step > 0 then
+					value = math.floor(value/opts.step + 0.5)*opts.step
+				else
+					value = math.floor(value + 0.5)
+				end
+				label.Text = (opts.label or "Slider") .. " : " .. tostring(value)
+				if type(opts.onChange) == "function" then pcall(opts.onChange, value) end
+			end
+		end)
+
+		-- set initial pct
+		local def = opts.default or opts.min or 0
+		local pct = 0
+		if opts.max and opts.min then
+			pct = math.clamp((def - opts.min)/math.max(1,(opts.max - opts.min)), 0, 1)
+		end
+		fill.Size = UDim2.fromScale(pct,1)
+		-- initial callback
+		if type(opts.onChange) == "function" then pcall(opts.onChange, def) end
+
+		-- spacing for next control
+		local h = 46
+		container.Size = UDim2.new(1,0,0, (container.AbsoluteSize.Y + h))
+		table.insert(self.Elements, {type="slider", label=label, bg=bg, fill=fill})
+		return { Label = label, Background = bg, Fill = fill }
+	end
+
+	function win:CreateButton(opts)
+		local btn = Instance.new("TextButton", container)
+		btn.Size = UDim2.fromOffset(160, 34)
+		btn.BackgroundColor3 = opts.bg or Color3.fromRGB(0,170,120)
+		btn.Text = opts.text or "Button"
+		btn.TextColor3 = Color3.fromRGB(255,255,255)
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 14
+		btn.BorderSizePixel = 0
+		local uc = Instance.new("UICorner", btn); uc.CornerRadius = UDim.new(0,8)
+		btn.MouseButton1Click:Connect(function()
+			if type(opts.callback) == "function" then pcall(opts.callback) end
+		end)
+		table.insert(self.Elements, {type="button", btn=btn})
+		return btn
+	end
+
+	-- expose parent gui/frame for positioning extras
+	win.ScreenGui = screen
+	win.Frame = frame
+	win.Container = container
+	setmetatable(win, Kaixar)
+	return win
+end
+
+-- API convenience
+function Kaixar:NewWindow(title, size)
+	return self:CreateWindow(title, size)
+end
+
+-- ======= END Library =======
+
+-- ======= Main Script: FOV slider (0.1 loop) + Speed item (34) using Kaixar =======
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+local camera = workspace:WaitForChild("CurrentCamera")
+local uis = game:GetService("UserInputService")
+
+-- character refs
+local char, humanoid
+local function bindCharacter(c)
+	char = c
+	humanoid = nil
+	if char then
+		pcall(function()
+			humanoid = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 3)
+		end)
+	end
+end
+if player.Character then bindCharacter(player.Character) end
+player.CharacterAdded:Connect(bindCharacter)
+
+-- create UI window (Kaixar style)
+local win = Kaixar:NewWindow("Kaixar | FOV & SPEED", Vector2.new(360, 200))
+
+-- state
+local state = {
+	fov = 70,
+	minFov = 50,
+	maxFov = 120,
+	fovStep = 1,
+	forceLoopDelay = 0.1, -- atualiza a cada 0.1s
+	speedItemValue = 34,
+	speedGiven = false
+}
+
+-- FOV slider (uses library)
+local slider = win:CreateSlider({
+	label = "Field of View",
+	min = state.minFov,
+	max = state.maxFov,
+	default = state.fov,
+	step = state.fovStep,
+	onChange = function(val)
+		-- val é inteiro por nossa implementação
+		state.fov = val
+	end
+})
+
+-- optional: add an On/Off toggle for applying loop override
+local applyToggle = false
+local toggleBtn = win:CreateButton({
+	text = "Toggle FOV Override: OFF",
+	bg = Color3.fromRGB(85,85,85),
+	callback = function()
+		applyToggle = not applyToggle
+		local txt = applyToggle and "Toggle FOV Override: ON" or "Toggle FOV Override: OFF"
+		toggleBtn.Text = txt
+	end
+})
+
+-- Speed item button
+local speedBtn = win:CreateButton({
+	text = "ITEM: GIVE SPEED 34",
+	bg = Color3.fromRGB(0,170,120),
+	callback = function()
+		-- aplica velocidade
+		if humanoid then
+			pcall(function()
+				humanoid.WalkSpeed = state.speedItemValue
+				state.speedGiven = true
+			end)
+		else
+			-- tenta reaplicar após spawn
+			player.CharacterAdded:Once(function()
+				task.wait(0.6)
+				if player.Character then
+					local h = player.Character:FindFirstChildOfClass("Humanoid")
+					if h then pcall(function() h.WalkSpeed = state.speedItemValue end) end
+				end
+			end)
+		end
+	end
+})
+
+-- Small helper: ensure camera exists and can be set
+local function safeSetFOV(v)
+	pcall(function()
+		local cam = workspace:FindFirstChildOfClass("Camera") or workspace.CurrentCamera
+		if cam and cam.FieldOfView then
+			cam.FieldOfView = v
+		end
+	end)
+end
+
+-- Loop que aplica FOV a cada 0.1s (ou menor se quiser)
+task.spawn(function()
+	while true do
+		task.wait(state.forceLoopDelay)
+		-- se toggle ligado, força todo frame (aqui a cada 0.1s)
+		if applyToggle then
+			safeSetFOV(state.fov)
+		else
+			-- aplica uma vez (caso mudanças ocorram pelo slider)
+			-- aplicar sempre evita edge cases
+			safeSetFOV(state.fov)
+		end
+	end
+end)
+
+-- reaplica speed item no respawn se já foi dado
+player.CharacterAdded:Connect(function(c)
+	bindCharacter(c)
+	-- reaplica se foi dado (estado)
+	if state.speedGiven then
+		-- espera humanoid inicializar
+		task.wait(0.6)
+		if humanoid then
+			pcall(function() humanoid.WalkSpeed = state.speedItemValue end)
+		end
+	end
+end)
+
+-- protege contra destruir GUI por erro: garante ResetOnSpawn=false e mínimo checks
+win.ScreenGui.ResetOnSpawn = false
+
+-- debug print
+print("[Kaixar-lite] UI pronta. Slider FOV loop 0.1s e Item Speed 34 prontos.")
